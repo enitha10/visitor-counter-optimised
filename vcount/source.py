@@ -1,4 +1,5 @@
 """Video input. Every frame comes with its video time in seconds."""
+import os
 import threading
 import time
 
@@ -10,8 +11,16 @@ def open_source(src, grab_skip=1):
 
 
 def open_stream(url, timeout_ms=5000):
-    params = [cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, timeout_ms, cv2.CAP_PROP_READ_TIMEOUT_MSEC, timeout_ms]
-    return cv2.VideoCapture(url, cv2.CAP_FFMPEG, params)
+    os.environ.setdefault("OPENCV_FFMPEG_CAPTURE_OPTIONS", "rtsp_transport;tcp|fflags;nobuffer|flags;low_delay")
+    params = [
+        cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, timeout_ms,
+        cv2.CAP_PROP_READ_TIMEOUT_MSEC, timeout_ms,
+        cv2.CAP_PROP_BUFFERSIZE, 1,
+    ]
+    cap = cv2.VideoCapture(url, cv2.CAP_FFMPEG, params)
+    if cap.isOpened():
+        cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+    return cap
 
 
 class VideoSource:
@@ -48,12 +57,13 @@ class VideoSource:
 
 class LiveSource:
     """RTSP (or any live URL). A reader thread decodes continuously and keeps only the latest frame,
-    so a slow pipeline skips frames instead of falling behind. Reconnects when the stream drops."""
+    so a slow pipeline skips frames instead of falling behind. Reconnects with exponential backoff."""
 
-    def __init__(self, url, open_capture=open_stream, reconnect_s=1.0):
+    def __init__(self, url, open_capture=open_stream, reconnect_s=0.25, max_reconnect_s=5.0):
         self.url = url
         self.open_capture = open_capture
-        self.reconnect_s = reconnect_s
+        self.reconnect_s = float(reconnect_s)
+        self.max_reconnect_s = float(max_reconnect_s)
         self.frames_read = 0
         self.ended = False  # a live stream never ends on its own
         self._latest = None
@@ -65,24 +75,36 @@ class LiveSource:
     def _reader(self):
         offset = 0.0  # keeps video time increasing across reconnects
         last_t = 0.0
+        backoff = self.reconnect_s
         while not self._stop.is_set():
             cap = self.open_capture(self.url)
             first_pts = None
-            while not self._stop.is_set():
-                ok, frame = cap.read()
-                if not ok:
-                    break
-                pts = cap.get(cv2.CAP_PROP_POS_MSEC) / 1000.0
-                if first_pts is None:
-                    first_pts = pts
-                last_t = offset + pts - first_pts
-                with self._cond:
-                    self._latest = (frame, last_t, time.perf_counter())
-                    self.frames_read += 1
-                    self._cond.notify()
-            cap.release()
-            offset = last_t + 1e-3
-            self._stop.wait(self.reconnect_s)
+            got_frame = False
+            if cap is not None and cap.isOpened():
+                while not self._stop.is_set():
+                    ok, frame = cap.read()
+                    if not ok:
+                        break
+                    if frame is None or frame.size == 0:
+                        continue
+                    got_frame = True
+                    backoff = self.reconnect_s
+                    pts = cap.get(cv2.CAP_PROP_POS_MSEC) / 1000.0
+                    if pts <= 0.0 and first_pts is None:
+                        pts = time.monotonic()
+                    if first_pts is None:
+                        first_pts = pts
+                    last_t = offset + max(0.0, pts - first_pts)
+                    with self._cond:
+                        self._latest = (frame, last_t, time.perf_counter())
+                        self.frames_read += 1
+                        self._cond.notify()
+            if cap is not None:
+                cap.release()
+            if got_frame:
+                offset = last_t + 1e-3
+            self._stop.wait(backoff)
+            backoff = min(self.max_reconnect_s, backoff * 2.0)
 
     def read(self, timeout=0.5):
         """Latest frame not yet returned, or None if none arrived within timeout."""

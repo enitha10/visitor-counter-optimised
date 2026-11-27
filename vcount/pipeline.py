@@ -17,8 +17,12 @@ def crop_face(frame, bbox, margin=0.25):
     x1, y1, x2, y2 = bbox
     mx, my = (x2 - x1) * margin, (y2 - y1) * margin
     h, w = frame.shape[:2]
-    x1, y1 = int(max(0, x1 - mx)), int(max(0, y1 - my))
-    x2, y2 = int(min(w, x2 + mx)), int(min(h, y2 + my))
+    if h <= 0 or w <= 0:
+        return np.zeros((16, 16, 3), dtype=np.uint8)
+    x1 = int(max(0, min(w - 1, x1 - mx)))
+    y1 = int(max(0, min(h - 1, y1 - my)))
+    x2 = int(max(x1 + 1, min(w, x2 + mx)))
+    y2 = int(max(y1 + 1, min(h, y2 + my)))
     return frame[y1:y2, x1:x2].copy()
 
 
@@ -34,7 +38,7 @@ def unmirror(dets, width):
 
 
 class Pipeline:
-    def __init__(self, cfg, detector, embedder, store):
+    def __init__(self, cfg, detector, embedder, store, profile=False):
         self.detector = detector
         self.embedder = embedder
         self.store = store
@@ -55,6 +59,8 @@ class Pipeline:
         self.tracker = Tracker(cfg["track_max_age_s"])
         self.visits = Visits(cfg["exit_grace_s"])
         self.frame_idx = 0
+        self.profile = bool(profile)
+        self.stage_times = {}
         self.log.info("start: %d known faces", len(self.gallery.embs))
 
     def _scene_has_motion(self, frame, t):
@@ -67,25 +73,39 @@ class Pipeline:
         self._prev_thumb = thumb
         return changed >= int(thumb.size * self.motion_min_frac)
 
+    def _add_stage(self, name, dt):
+        self.stage_times[name] = self.stage_times.get(name, 0.0) + dt
+
     def process(self, frame, t):
         self.frame_idx += 1
-        if frame is None or (self.frame_idx - 1) % self.skip:
+        if frame is None or frame.size == 0 or (self.frame_idx - 1) % self.skip:
             return  # detection runs on every `detection_frame_skip`-th frame
 
         if self.motion_gate and not self.tracker.tracks and not self.visits.open:
-            if not self._scene_has_motion(frame, t):
+            t0 = time.perf_counter() if self.profile else 0.0
+            has_motion = self._scene_has_motion(frame, t)
+            if self.profile:
+                self._add_stage("motion_gate", time.perf_counter() - t0)
+            if not has_motion:
                 return
         elif self.motion_gate:
             self._prev_thumb = None  # reset idle background while tracks are active
 
         self._last_det_t = t
+        t0 = time.perf_counter() if self.profile else 0.0
         dets = self.detector.detect(frame)
         if not dets and self.mirror_on_empty:
             # Nothing found: try the mirror image as well. The detector misses more faces turned to
             # one side than to the other, and mirroring swaps the sides.
             dets = unmirror(self.detector.detect(np.ascontiguousarray(frame[:, ::-1])), frame.shape[1])
+        if self.profile:
+            self._add_stage("detect", time.perf_counter() - t0)
         dets = [d for d in dets if d.size >= self.min_face_px]
+
+        t0 = time.perf_counter() if self.profile else 0.0
         matched, new, removed = self.tracker.update(dets, t)
+        if self.profile:
+            self._add_stage("track", time.perf_counter() - t0)
         for tr in new:
             tr.first_crop = crop_face(frame, tr.det.bbox)
             self.log.info("t=%.2f tracking start track=%d bbox=%s", t, tr.track_id, tr.det.bbox.astype(int).tolist())
@@ -94,7 +114,11 @@ class Pipeline:
 
         active = matched + new
         if active:
+            t0 = time.perf_counter() if self.profile else 0.0
             self._recognise_batch(active, frame, t)
+            if self.profile:
+                self._add_stage("recognise", time.perf_counter() - t0)
+        t0 = time.perf_counter() if self.profile else 0.0
         for tr in active:
             if tr.face_id is None:
                 continue
@@ -105,7 +129,8 @@ class Pipeline:
                 self.store.add_event(ev)
         for ev in self.visits.expire(t):
             self.store.add_event(ev)
-        self.store.flush()
+        if self.profile:
+            self._add_stage("visits_enqueue", time.perf_counter() - t0)
 
     def _recognise_batch(self, active, frame, t):
         candidates = []
