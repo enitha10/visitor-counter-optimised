@@ -76,10 +76,8 @@ class Pipeline:
             )
             if ev:
                 self.store.add_event(ev)
-                self.store.save_frame(frame, ev)
         for ev in self.visits.expire(t):
             self.store.add_event(ev)
-            self.store.save_frame(frame, ev)
         self.store.flush()
 
     def _recognise(self, tr, frame, t):
@@ -117,7 +115,7 @@ class Pipeline:
         self.store.flush()
 
 
-PREFETCH_FRAMES = 48  # two seconds of 25 fps video, so a slow detector frame never stalls the decoder
+PREFETCH_FRAMES = 4  # small bounded buffer: overlaps decode with inference without inflating memory or latency
 END = object()
 
 
