@@ -5,7 +5,7 @@ import time
 
 import numpy as np
 
-from .align import align_face, face_quality
+from .align import align_face, pre_quality, sharpness
 from .detector import Detection
 from .recognition import Gallery
 from .tracker import Tracker
@@ -51,7 +51,7 @@ class Pipeline:
 
     def process(self, frame, t):
         self.frame_idx += 1
-        if (self.frame_idx - 1) % self.skip:
+        if frame is None or (self.frame_idx - 1) % self.skip:
             return  # detection runs on every `detection_frame_skip`-th frame
 
         dets = self.detector.detect(frame)
@@ -67,8 +67,10 @@ class Pipeline:
         for tr in removed:
             self.log.info("t=%.2f tracking lost track=%d face_id=%s", t, tr.track_id, tr.face_id)
 
-        for tr in matched + new:
-            self._recognise(tr, frame, t)
+        active = matched + new
+        if active:
+            self._recognise_batch(active, frame, t)
+        for tr in active:
             if tr.face_id is None:
                 continue
             ev = self.visits.seen(
@@ -80,33 +82,48 @@ class Pipeline:
             self.store.add_event(ev)
         self.store.flush()
 
-    def _recognise(self, tr, frame, t):
-        aligned = align_face(frame, tr.det)
-        quality = face_quality(tr.det, aligned)
-        if quality < self.registration_min_quality:
-            return  # blurry, small or side-on: wait for a better crop
-        emb = self.embedder.embed(aligned)
-        best_id, sim = self.gallery.match(emb)
-        self.log.info("t=%.2f embedding track=%d quality=%.2f best=%s sim=%.3f", t, tr.track_id, quality, best_id, sim)
+    def _recognise_batch(self, active, frame, t):
+        candidates = []
+        aligned_crops = []
+        qualities = []
+        for tr in active:
+            pq = pre_quality(tr.det)
+            if pq < self.registration_min_quality:
+                continue
+            aligned = align_face(frame, tr.det)
+            quality = min(pq, sharpness(aligned))
+            if quality < self.registration_min_quality:
+                continue
+            candidates.append(tr)
+            aligned_crops.append(aligned)
+            qualities.append(quality)
 
-        if tr.face_id is None:
-            if best_id is not None:
-                tr.face_id = best_id
-                self.log.info("t=%.2f recognition track=%d face_id=%d sim=%.3f", t, tr.track_id, best_id, sim)
-            else:
-                tr.face_id = self.store.add_face(emb, t)
-                self.gallery.add(tr.face_id, emb)
-                self.log.info("t=%.2f registration face_id=%d track=%d quality=%.2f", t, tr.face_id, tr.track_id, quality)
+        if not candidates:
             return
 
-        own = self.gallery.similarity(tr.face_id, emb)
-        if best_id is not None and best_id != tr.face_id and own < self.gallery.threshold:
-            # The tracker followed the wrong face (people crossing): switch identity from here on.
-            self.log.info("t=%.2f recognition track=%d face_id=%d->%d sim=%.3f", t, tr.track_id, tr.face_id, best_id, sim)
-            tr.face_id = best_id
-            tr.first_t, tr.first_bbox, tr.first_crop = t, tr.det.bbox.copy(), crop_face(frame, tr.det.bbox)
-        elif own >= self.gallery.threshold:
-            self.gallery.add(tr.face_id, emb)
+        embs = self.embedder.embed_batch(aligned_crops)
+        for tr, emb, quality in zip(candidates, embs, qualities):
+            best_id, sim = self.gallery.match(emb)
+            self.log.info("t=%.2f embedding track=%d quality=%.2f best=%s sim=%.3f", t, tr.track_id, quality, best_id, sim)
+
+            if tr.face_id is None:
+                if best_id is not None:
+                    tr.face_id = best_id
+                    self.log.info("t=%.2f recognition track=%d face_id=%d sim=%.3f", t, tr.track_id, best_id, sim)
+                else:
+                    tr.face_id = self.store.add_face(emb, t)
+                    self.gallery.add(tr.face_id, emb)
+                    self.log.info("t=%.2f registration face_id=%d track=%d quality=%.2f", t, tr.face_id, tr.track_id, quality)
+                continue
+
+            own = self.gallery.similarity(tr.face_id, emb)
+            if best_id is not None and best_id != tr.face_id and own < self.gallery.threshold:
+                # The tracker followed the wrong face (people crossing): switch identity from here on.
+                self.log.info("t=%.2f recognition track=%d face_id=%d->%d sim=%.3f", t, tr.track_id, tr.face_id, best_id, sim)
+                tr.face_id = best_id
+                tr.first_t, tr.first_bbox, tr.first_crop = t, tr.det.bbox.copy(), crop_face(frame, tr.det.bbox)
+            elif own >= self.gallery.threshold:
+                self.gallery.add(tr.face_id, emb)
 
     def finish(self):
         """End of a file: close every open visit."""
@@ -115,7 +132,7 @@ class Pipeline:
         self.store.flush()
 
 
-PREFETCH_FRAMES = 4  # small bounded buffer: overlaps decode with inference without inflating memory or latency
+PREFETCH_FRAMES = 2  # small bounded buffer: overlaps decode with inference without inflating memory or latency
 END = object()
 
 
