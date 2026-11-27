@@ -1,0 +1,10 @@
+240 frames at 7.35 fps, 6 unique visitors
+
+Scorecard: video_sample1.mp4 (240 frames, 8.0 s of video)
+  Speed         7.35 fps, 0.25x real time (video is 29.97 fps); over the run: first tenth 6.43 fps, last tenth 9.02 fps (+40%)
+  Latency       per frame: typical (p50) 6415.5 ms, p95 7353.4 ms, worst 7759.8 ms
+  CPU           145.6 CPU-seconds, 4.26 cores busy on average (35.5% of 12 logical cores)
+  Memory        peak 1706 MB, growth during the run -788.7 MB (-1983.01 MB per minute)
+  Output check  PASS: 12 events, 6 visitors - every entry has an exit; every event has its crop, database row and log line
+
+Full scorecard: C:\Users\enith\Downloads\visitor-counter\visitor-counter\out\scorecard.json

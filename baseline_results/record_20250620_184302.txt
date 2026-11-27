@@ -1,0 +1,10 @@
+1502 frames at 5.04 fps, 1 unique visitors
+
+Scorecard: record_20250620_184302.mp4 (1502 frames, 60.0 s of video)
+  Speed         5.04 fps, 0.2x real time (video is 25.03 fps); over the run: first tenth 4.66 fps, last tenth 4.64 fps (-0%)
+  Latency       per frame: typical (p50) 10577.5 ms, p95 10893.1 ms, worst 11053.7 ms
+  CPU           1257.2 CPU-seconds, 4.2 cores busy on average (35.0% of 12 logical cores)
+  Memory        peak 907 MB, growth during the run -2.0 MB (-0.59 MB per minute)
+  Output check  PASS: 2 events, 1 visitors - every entry has an exit; every event has its crop, database row and log line
+
+Full scorecard: C:\Users\enith\Downloads\visitor-counter\visitor-counter\out\scorecard.json
