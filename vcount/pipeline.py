@@ -3,6 +3,7 @@ import queue
 import threading
 import time
 
+import cv2
 import numpy as np
 
 from .align import align_face, pre_quality, sharpness
@@ -41,6 +42,13 @@ class Pipeline:
         self.skip = max(1, int(cfg["detection_frame_skip"]))
         self.min_face_px = cfg["min_face_px"]
         self.registration_min_quality = cfg["registration_min_quality"]
+        self.mirror_on_empty = bool(cfg.get("mirror_on_empty", True))
+        self.motion_gate = bool(cfg.get("motion_gate", False))
+        self.motion_heartbeat_s = float(cfg.get("motion_heartbeat_s", 0.5))
+        self.motion_pixel_delta = int(cfg.get("motion_pixel_delta", 12))
+        self.motion_min_frac = float(cfg.get("motion_min_frac", 0.0008))
+        self._prev_thumb = None
+        self._last_det_t = -1e9
         self.gallery = Gallery(cfg["match_threshold"])
         for face_id, emb in store.load_faces():
             self.gallery.add(face_id, emb)
@@ -49,13 +57,30 @@ class Pipeline:
         self.frame_idx = 0
         self.log.info("start: %d known faces", len(self.gallery.embs))
 
+    def _scene_has_motion(self, frame, t):
+        thumb = cv2.cvtColor(cv2.resize(frame, (160, 90), interpolation=cv2.INTER_NEAREST), cv2.COLOR_BGR2GRAY)
+        if self._prev_thumb is None or (t - self._last_det_t) >= self.motion_heartbeat_s:
+            self._prev_thumb = thumb
+            return True
+        diff = cv2.absdiff(thumb, self._prev_thumb)
+        changed = int(np.count_nonzero(diff > self.motion_pixel_delta))
+        self._prev_thumb = thumb
+        return changed >= int(thumb.size * self.motion_min_frac)
+
     def process(self, frame, t):
         self.frame_idx += 1
         if frame is None or (self.frame_idx - 1) % self.skip:
             return  # detection runs on every `detection_frame_skip`-th frame
 
+        if self.motion_gate and not self.tracker.tracks and not self.visits.open:
+            if not self._scene_has_motion(frame, t):
+                return
+        elif self.motion_gate:
+            self._prev_thumb = None  # reset idle background while tracks are active
+
+        self._last_det_t = t
         dets = self.detector.detect(frame)
-        if not dets:
+        if not dets and self.mirror_on_empty:
             # Nothing found: try the mirror image as well. The detector misses more faces turned to
             # one side than to the other, and mirroring swaps the sides.
             dets = unmirror(self.detector.detect(np.ascontiguousarray(frame[:, ::-1])), frame.shape[1])
