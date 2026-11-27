@@ -8,6 +8,9 @@
   "exit_grace_s": 2.0,
   "registration_min_quality": 0.5,
   "match_threshold": 0.4,
+  "mirror_on_empty": false,
+  "motion_gate": true,
+  "motion_heartbeat_s": 0.5,
   "models": {
     "detector": "models/yolov8n-face.onnx",
     "recognizer": "models/w600k_mbf.onnx"
