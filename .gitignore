@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+.venv/
+out/
+*.zip
+data/*.mp4
+data/*.avi
+data/*.mkv
+data/*.mov
+!sample_output/
+!models/
