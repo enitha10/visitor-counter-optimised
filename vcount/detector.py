@@ -28,9 +28,19 @@ class Detector:
         self.size = input_size
         self.conf = conf
         self.nms_iou = nms_iou
+        if 0.0 < conf < 1.0:
+            self._conf_logit = float(np.log(conf / (1.0 - conf)))
+        elif conf <= 0.0:
+            self._conf_logit = -np.inf
+        else:
+            self._conf_logit = np.inf
+        self._dfl_bins = np.arange(REG_MAX, dtype=np.float32)
+        self._canvas = np.full((input_size, input_size, 3), 114, np.uint8)
+        self._last_rh_rw = None
         if session is None:
             so = ort.SessionOptions()
             so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+            so.log_severity_level = 3
             session = ort.InferenceSession(str(model_path), sess_options=so, providers=["CPUExecutionProvider"])
         self.session = session
         self.input_name = self.session.get_inputs()[0].name
@@ -47,29 +57,33 @@ class Detector:
         scale = self.size / max(h, w)
         # INTER_AREA averages every source pixel; plain bilinear skips most of them at a 4x shrink and
         # aliases fine detail, which costs the detector its smallest faces.
-        resized = cv2.resize(frame, (round(w * scale), round(h * scale)), interpolation=cv2.INTER_AREA)
-        rh, rw = resized.shape[:2]
+        rh, rw = round(h * scale), round(w * scale)
+        resized = cv2.resize(frame, (rw, rh), interpolation=cv2.INTER_AREA)
 
-        canvas = np.full((self.size, self.size, 3), 114, np.uint8)
-        canvas[:rh, :rw] = resized
+        if self._last_rh_rw != (rh, rw):
+            self._canvas.fill(114)
+            self._last_rh_rw = (rh, rw)
+        self._canvas[:rh, :rw] = resized
         # YOLO models are trained on RGB; swapRB converts the BGR frame.
-        blob = cv2.dnn.blobFromImage(canvas, 1 / 255.0, swapRB=True)
+        blob = cv2.dnn.blobFromImage(self._canvas, 1 / 255.0, swapRB=True)
         outputs = self.session.run(None, {self.input_name: blob})
 
         boxes, scores, kpss = [], [], []
+        score_ch = 4 * REG_MAX
         for out in outputs:
             stride = self.size // out.shape[2]
-            p = out[0].reshape(out.shape[1], -1).T  # (cells, 64 + 1 + 15)
-            score = 1 / (1 + np.exp(-p[:, 4 * REG_MAX]))
-            keep = score >= self.conf
-            if not keep.any():
+            raw_scores = out[0, score_ch].ravel()
+            idx = np.flatnonzero(raw_scores >= self._conf_logit)
+            if idx.size == 0:
                 continue
-            p, score, anchor = p[keep], score[keep], self.anchors[stride][keep]
-            dfl = p[:, : 4 * REG_MAX].reshape(-1, 4, REG_MAX)
+            score = 1.0 / (1.0 + np.exp(-raw_scores[idx]))
+            p = out[0].reshape(out.shape[1], -1)[:, idx].T  # (kept, 64 + 1 + 15)
+            anchor = self.anchors[stride][idx]
+            dfl = p[:, :score_ch].reshape(-1, 4, REG_MAX)
             dfl = np.exp(dfl - dfl.max(axis=2, keepdims=True))
-            dist = (dfl / dfl.sum(axis=2, keepdims=True)) @ np.arange(REG_MAX, dtype=np.float32)
+            dist = (dfl / dfl.sum(axis=2, keepdims=True)) @ self._dfl_bins
             box = np.concatenate([anchor - dist[:, :2], anchor + dist[:, 2:]], axis=1) * stride
-            kps = p[:, 4 * REG_MAX + 1 :].reshape(-1, 5, 3)[:, :, :2]
+            kps = p[:, score_ch + 1 :].reshape(-1, 5, 3)[:, :, :2]
             kps = (kps * 2.0 + (anchor[:, None, :] - 0.5)) * stride
             boxes.append(box)
             scores.append(score)
