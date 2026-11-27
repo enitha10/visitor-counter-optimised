@@ -9,3 +9,6 @@ data/*.mkv
 data/*.mov
 !sample_output/
 !models/
+
+*.db-wal
+*.db-shm
