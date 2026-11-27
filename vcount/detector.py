@@ -21,13 +21,19 @@ class Detection:
 
 
 class Detector:
-    def __init__(self, model_path, input_size, conf, nms_iou=0.45):
+    def __init__(self, model_path, input_size, conf, nms_iou=0.45, session=None):
         if input_size % 32:
             raise ValueError("det_input_size must be a multiple of 32")
         self.model_path = model_path
         self.size = input_size
         self.conf = conf
         self.nms_iou = nms_iou
+        if session is None:
+            so = ort.SessionOptions()
+            so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+            session = ort.InferenceSession(str(model_path), sess_options=so, providers=["CPUExecutionProvider"])
+        self.session = session
+        self.input_name = self.session.get_inputs()[0].name
         # The exported network has a fixed det_input_size x det_input_size input, so the anchor grids are
         # fixed too and are built once here.
         self.anchors = {}
@@ -48,8 +54,7 @@ class Detector:
         canvas[:rh, :rw] = resized
         # YOLO models are trained on RGB; swapRB converts the BGR frame.
         blob = cv2.dnn.blobFromImage(canvas, 1 / 255.0, swapRB=True)
-        session = ort.InferenceSession(self.model_path, providers=["CPUExecutionProvider"])
-        outputs = session.run(None, {session.get_inputs()[0].name: blob})
+        outputs = self.session.run(None, {self.input_name: blob})
 
         boxes, scores, kpss = [], [], []
         for out in outputs:
