@@ -1,0 +1,4 @@
+{"face_id": 1, "event": "entry", "video_time_s": 45.14, "bbox": [1200, 0, 1239, 45], "crop": "logs/entries/2026-11-27/1_entry_45.14.jpg"}
+{"face_id": 2, "event": "entry", "video_time_s": 47.94, "bbox": [1271, 198, 1328, 257], "crop": "logs/entries/2026-11-27/2_entry_47.94.jpg"}
+{"face_id": 1, "event": "exit", "video_time_s": 47.54, "bbox": [1293, 168, 1344, 227], "crop": "logs/exits/2026-11-27/1_exit_47.54.jpg"}
+{"face_id": 2, "event": "exit", "video_time_s": 52.01, "bbox": [521, 1276, 663, 1417], "crop": "logs/exits/2026-11-27/2_exit_52.01.jpg"}

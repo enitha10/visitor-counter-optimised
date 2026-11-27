@@ -1,0 +1,45 @@
+{
+  "source": "video_sample1.mp4",
+  "repeat": 1,
+  "video_frames": 240,
+  "video_fps": 29.97002997002997,
+  "speed": {
+    "fps": 29.06,
+    "x_real_time": 0.97,
+    "frames_read": 240,
+    "frames_processed": 240,
+    "fps_first_tenth": 20.12,
+    "fps_last_tenth": 40.06,
+    "wall_s_end_to_end": 9.87
+  },
+  "latency_ms": {
+    "p50": 82.4,
+    "p95": 204.0,
+    "max": 262.9
+  },
+  "cpu": {
+    "cpu_s": 85.3,
+    "avg_cores": 8.64,
+    "avg_load_pct_of_machine": 72.0
+  },
+  "memory_mb": {
+    "peak": 568,
+    "growth": 5.8,
+    "growth_per_min": 50.22
+  },
+  "output_check": {
+    "passed": true,
+    "problems": [],
+    "events": 12,
+    "visitors": 6,
+    "faces_table": 6,
+    "kill_test": null
+  },
+  "baseline": {
+    "speedup": 3.95,
+    "events_matching": 12,
+    "events_in_baseline": 12,
+    "events_now": 12,
+    "visitors_in_baseline": 6
+  }
+}

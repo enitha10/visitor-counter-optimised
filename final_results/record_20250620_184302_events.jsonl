@@ -1,0 +1,2 @@
+{"face_id": 1, "event": "entry", "video_time_s": 36.27, "bbox": [696, 16, 729, 60], "crop": "logs/entries/2026-11-27/1_entry_36.27.jpg"}
+{"face_id": 1, "event": "exit", "video_time_s": 42.18, "bbox": [0, 840, 47, 933], "crop": "logs/exits/2026-11-27/1_exit_42.18.jpg"}

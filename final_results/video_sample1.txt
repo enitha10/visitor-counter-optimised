@@ -1,0 +1,12 @@
+240 frames at 29.06 fps, 6 unique visitors
+
+Scorecard: video_sample1.mp4 (240 frames, 8.0 s of video)
+  Speed         29.06 fps, 0.97x real time (video is 29.97 fps); over the run: first tenth 20.12 fps, last tenth 40.06 fps (+99%)
+                vs baseline: 3.95x the baseline's 7.35 fps
+  Latency       per frame: typical (p50) 82.4 ms, p95 204.0 ms, worst 262.9 ms
+  CPU           85.3 CPU-seconds, 8.64 cores busy on average (72.0% of 12 logical cores)
+  Memory        peak 568 MB, growth during the run +5.8 MB (+50.22 MB per minute)
+  Output check  PASS: 12 events, 6 visitors - every entry has an exit; every event has its crop, database row and log line
+                vs baseline: 12 of 12 baseline events matched (within 0.25 s), 12 events now; output unchanged
+
+Full scorecard: C:\Users\enith\Downloads\visitor-counter\visitor-counter\out\scorecard.json
