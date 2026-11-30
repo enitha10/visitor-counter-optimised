@@ -1,5 +1,7 @@
 # Visitor Counter
 
+**Demo video:**  https://www.loom.com/share/7d2b99d38a154313b2c7b07ab0e503c9
+
 Counts unique visitors in a video file or a live RTSP stream by their faces, and logs when each one enters and leaves.
 
 Each frame goes through: face detection (YOLOv8n-face, with 5 landmarks) → IoU tracking → ArcFace alignment & quality gating (`w600k_mbf`) → vectorized cosine matching against known faces, or registering a new visitor → crash-safe entry and exit persistence. Everything runs strictly on **CPU** with ONNX Runtime and OpenCV.
